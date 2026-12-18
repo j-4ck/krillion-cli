@@ -114,7 +114,7 @@ def test_play_round_retries_until_accepted() -> None:
         ]
     )
     answers = iter(["carrot", "banana"])
-    game._timed_input = lambda deadline: next(answers)  # type: ignore[method-assign]
+    game._timed_input = lambda deadline, suggestion="": next(answers)  # type: ignore[method-assign]
 
     result = game._play_round(Prompt("p1", "Name a fruit"))
 
@@ -124,7 +124,7 @@ def test_play_round_retries_until_accepted() -> None:
 
 def test_play_round_out_of_time() -> None:
     game, _ = make_game([])
-    game._timed_input = lambda deadline: None  # type: ignore[method-assign]
+    game._timed_input = lambda deadline, suggestion="": None  # type: ignore[method-assign]
 
     result = game._play_round(Prompt("p1", "Name a fruit"))
 

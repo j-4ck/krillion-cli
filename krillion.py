@@ -2,6 +2,7 @@
 
 import asyncio
 import math
+import sys
 import time
 import uuid
 from typing import Any
@@ -37,6 +38,7 @@ class KrillionDaily:
         for number, question in enumerate(self.prompts, start=1):
             prompt(f"Question {number}/{len(self.prompts)}: press Enter to start")
             self.results.append(self._play_round(question))
+            print()
 
         self._print_summary()
         self._print_ranking(self._complete())
@@ -53,9 +55,10 @@ class KrillionDaily:
     def _play_round(self, question: Prompt) -> RoundResult:
         print(f"\n{question.text}")
         deadline = time.monotonic() + ANSWER_SECONDS
+        suggestion = ""
 
         while True:
-            answer = self._timed_input(deadline)
+            answer = self._timed_input(deadline, suggestion)
             if answer is None:
                 print(f"  ⏱  {MISS.blurb}")
                 return RoundResult(question)
@@ -71,9 +74,13 @@ class KrillionDaily:
                     question, result.answer, result.tier, result.score, result.receipt
                 )
             if result.correction:
-                print(f"  Did you mean '{result.correction}'? Type it to submit.")
+                print(
+                    f"  Did you mean '{result.correction}'? Press Enter to submit it."
+                )
+                suggestion = result.correction
             else:
                 print(f"  {result.reason}, try again.")
+                suggestion = ""
 
     def _submit_answer(self, prompt_id: str, answer: str) -> SubmitResult:
         response = self.session.post(
@@ -186,8 +193,11 @@ class KrillionDaily:
             print(f"  {low:>3}–{high:<3} {bar}{marker}")
 
     @staticmethod
-    def _timed_input(deadline: float) -> str | None:
-        """Ask for an answer with a live countdown. Returns None if time runs out."""
+    def _timed_input(deadline: float, suggestion: str = "") -> str | None:
+        """Ask for an answer with a live countdown. Returns None if time runs out.
+
+        A suggestion is pre-filled in the input, ready to submit or edit.
+        """
         remaining = deadline - time.monotonic()
         if remaining <= 0:
             return None
@@ -198,7 +208,7 @@ class KrillionDaily:
 
         # The prompt is redrawn every 0.2 seconds, so the countdown ticks in place.
         session: PromptSession[str] = PromptSession()
-        ask = session.prompt_async(countdown, refresh_interval=0.2)
+        ask = session.prompt_async(countdown, default=suggestion, refresh_interval=0.2)
         try:
             answer = asyncio.run(asyncio.wait_for(ask, timeout=remaining))
         except TimeoutError:
@@ -207,4 +217,8 @@ class KrillionDaily:
 
 
 if __name__ == "__main__":
-    KrillionDaily().run()
+    try:
+        KrillionDaily().run()
+    except (KeyboardInterrupt, EOFError):
+        print("\nBye 👋")
+        sys.exit(130)
