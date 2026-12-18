@@ -1,6 +1,12 @@
+<p align="center">
+  <img src="https://raw.githubusercontent.com/googlefonts/noto-emoji/3f09871afd5de7289104b2feb6192f5c196af32a/2D/png/512/emoji_u1f990.png" alt="Shrimp" width="96">
+</p>
+
 # krillion-cli
 
 Play the [Krillion](https://krillion.io) daily dive in the terminal. Personal project, not affiliated with Krillion.
+
+The project uses [uv](https://docs.astral.sh/uv/) to manage Python and its dependencies, so you may need to install it first.
 
 ```
 uv run krillion.py
