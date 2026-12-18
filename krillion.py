@@ -5,7 +5,7 @@ import math
 import time
 import uuid
 from dataclasses import dataclass
-from typing import NamedTuple
+from typing import Any, NamedTuple
 
 import requests
 from prompt_toolkit import PromptSession, prompt
@@ -110,7 +110,7 @@ class KrillionDaily:
 
             result = self._submit_answer(question.id, answer)
             if result.accepted:
-                tier = TIERS.get(result.tier, MISS)
+                tier = self._tier(result.tier)
                 print(f"  {tier.emoji}  {result.answer}: {tier.name} (+{result.score})")
                 print(f"     {result.quip or tier.blurb}")
                 return RoundResult(
@@ -152,7 +152,7 @@ class KrillionDaily:
             quip=data.get("quip"),
         )
 
-    def _complete(self) -> dict:
+    def _complete(self) -> dict[str, Any]:
         # A missed question still needs a receipt for the run to count.
         # Submitting an empty answer gets a zero-score one, which is what the site does.
         for result in self.results:
@@ -160,7 +160,7 @@ class KrillionDaily:
                 result.receipt = self._submit_answer(result.prompt.id, "").receipt
 
         receipts = [result.receipt for result in self.results]
-        body = {
+        body: dict[str, Any] = {
             "date": self.date,
             "playerId": self.player_id,
             "score": sum(result.score for result in self.results),
@@ -174,17 +174,24 @@ class KrillionDaily:
             f"{BASE_URL}/api/today/complete", json=body, timeout=8
         )
         response.raise_for_status()
-        return response.json()
+        ranking: dict[str, Any] = response.json()
+        return ranking
+
+    @staticmethod
+    def _tier(name: str | None) -> Tier:
+        if name is None:
+            return MISS
+        return TIERS.get(name, MISS)
 
     def _print_summary(self) -> None:
         print("\n" + "═" * 44)
         for result in self.results:
-            tier = TIERS.get(result.tier, MISS)
+            tier = self._tier(result.tier)
             print(f"  {tier.emoji}  {result.answer or '—':<32} {result.score:>3}")
         print("═" * 44)
         print(f"  Total: {sum(result.score for result in self.results)}")
 
-    def _print_ranking(self, ranking: dict) -> None:
+    def _print_ranking(self, ranking: dict[str, Any]) -> None:
         better_than = ranking.get("betterThan")
         if better_than is None:
             print("  Ranking unavailable.")
@@ -236,7 +243,7 @@ class KrillionDaily:
             return f"[{seconds_left:>2}s] > "
 
         # The prompt is redrawn every 0.2 seconds, so the countdown ticks in place.
-        session = PromptSession()
+        session: PromptSession[str] = PromptSession()
         ask = session.prompt_async(countdown, refresh_interval=0.2)
         try:
             answer = asyncio.run(asyncio.wait_for(ask, timeout=remaining))
