@@ -5,12 +5,34 @@ import math
 import time
 import uuid
 from dataclasses import dataclass
+from typing import NamedTuple
 
 import requests
 from prompt_toolkit import PromptSession, prompt
 
 BASE_URL = "https://krillion.io"
 ANSWER_SECONDS = 25
+MAX_SCORE = 700  # 7 questions, 100 points each at best
+
+
+class Tier(NamedTuple):
+    emoji: str
+    name: str
+    blurb: str
+
+
+# Copied from the site's own tier table.
+TIERS = {
+    "plankton": Tier("🫧", "Plankton", "The answer everyone blurts out."),
+    "tooclever": Tier(
+        "🤡", "Too Clever", "A famously “obscure” pick. Everyone reaches for it."
+    ),
+    "schooler": Tier("🐟", "Schooler", "Solid — swims with the school."),
+    "rare": Tier("🦑", "Rare", "Genuinely uncommon. Nice pull."),
+    "deepcut": Tier("🏮", "Deep Cut", "True obscurity. Few go this deep."),
+    "krillion": Tier("✨", "One in a Krillion", "Nobody else went there."),
+}
+MISS = Tier("❌", "Miss", "The clock beat you to it.")
 
 
 @dataclass
@@ -28,6 +50,7 @@ class SubmitResult:
     receipt: str | None = None
     correction: str | None = None
     reason: str | None = None
+    quip: str | None = None
 
 
 @dataclass
@@ -52,18 +75,17 @@ class KrillionDaily:
 
     def run(self) -> None:
         self._load_daily_questions()
-        print(f"Krillion daily dive #{self.day_number} ({self.date})\n")
+        print(f"🦐 Krillion daily dive #{self.day_number} ({self.date})")
+        print(
+            f"{len(self.prompts)} questions, {ANSWER_SECONDS}s each. Rarer answers score more.\n"
+        )
 
         for number, question in enumerate(self.prompts, start=1):
             prompt(f"Question {number}/{len(self.prompts)}: press Enter to start")
             self.results.append(self._play_round(question))
 
-        total = sum(result.score for result in self.results)
-        print(f"\nTotal: {total}")
-
-        ranking = self._complete()
-        if "betterThan" in ranking:
-            print(f"Better than: {ranking['betterThan']}")
+        self._print_summary()
+        self._print_ranking(self._complete())
 
     def _load_daily_questions(self) -> None:
         response = self.session.get(f"{BASE_URL}/api/today", timeout=8)
@@ -81,29 +103,37 @@ class KrillionDaily:
         while True:
             answer = self._timed_input(deadline)
             if answer is None:
-                print("  Out of time.")
+                print(f"  ⏱  {MISS.blurb}")
                 return RoundResult(question)
             if not answer:
                 continue
 
             result = self._submit_answer(question.id, answer)
             if result.accepted:
-                print(f"  {result.answer}: {result.tier} (+{result.score})")
-                return RoundResult(question, result.answer, result.tier, result.score, result.receipt)
+                tier = TIERS.get(result.tier, MISS)
+                print(f"  {tier.emoji}  {result.answer}: {tier.name} (+{result.score})")
+                print(f"     {result.quip or tier.blurb}")
+                return RoundResult(
+                    question, result.answer, result.tier, result.score, result.receipt
+                )
             if result.correction:
                 print(f"  Did you mean '{result.correction}'? Type it to submit.")
             else:
                 print(f"  {result.reason}, try again.")
 
     def _submit_answer(self, prompt_id: str, answer: str) -> SubmitResult:
-        response = self.session.post(f"{BASE_URL}/api/submit", timeout=8, json={
-            "date": self.date,
-            "promptId": prompt_id,
-            "answer": answer,
-            "previewCorrection": True,
-            "playerId": self.player_id,
-            "runId": self.run_id,
-        })
+        response = self.session.post(
+            f"{BASE_URL}/api/submit",
+            timeout=8,
+            json={
+                "date": self.date,
+                "promptId": prompt_id,
+                "answer": answer,
+                "previewCorrection": True,
+                "playerId": self.player_id,
+                "runId": self.run_id,
+            },
+        )
         response.raise_for_status()
         data = response.json()
 
@@ -119,6 +149,7 @@ class KrillionDaily:
             receipt=data.get("receipt"),
             correction=data.get("correction"),
             reason=reason,
+            quip=data.get("quip"),
         )
 
     def _complete(self) -> dict:
@@ -139,9 +170,59 @@ class KrillionDaily:
             body["runId"] = self.run_id
             body["receipts"] = receipts
 
-        response = self.session.post(f"{BASE_URL}/api/today/complete", json=body, timeout=8)
+        response = self.session.post(
+            f"{BASE_URL}/api/today/complete", json=body, timeout=8
+        )
         response.raise_for_status()
         return response.json()
+
+    def _print_summary(self) -> None:
+        print("\n" + "═" * 44)
+        for result in self.results:
+            tier = TIERS.get(result.tier, MISS)
+            print(f"  {tier.emoji}  {result.answer or '—':<32} {result.score:>3}")
+        print("═" * 44)
+        print(f"  Total: {sum(result.score for result in self.results)}")
+
+    def _print_ranking(self, ranking: dict) -> None:
+        better_than = ranking.get("betterThan")
+        if better_than is None:
+            print("  Ranking unavailable.")
+            return
+
+        # Not sure yet whether the server sends 0.73 or 73, so handle both.
+        percent = better_than * 100 if better_than <= 1 else better_than
+        print(f"  Better than {percent:.0f}% of divers today.")
+
+        distribution = ranking.get("dist")
+        if distribution:
+            self._print_distribution(distribution)
+
+    def _print_distribution(self, counts: list[int]) -> None:
+        """Draw today's scores as a bar chart, with your score marked.
+
+        The server splits 0-700 into equal buckets (20 of them, so 35 points each)
+        and sends how many players landed in each one.
+        """
+        score = sum(result.score for result in self.results)
+        bucket_size = MAX_SCORE / len(counts)
+        your_bucket = min(int(score // bucket_size), len(counts) - 1)
+
+        # Skip the empty buckets at either end, but always keep yours.
+        filled = [i for i, count in enumerate(counts) if count] + [your_bucket]
+        first, last = min(filled), max(filled)
+        biggest = max(counts) or 1
+
+        print("\n  Score distribution (today's divers):")
+        for bucket in range(first, last + 1):
+            low = round(bucket * bucket_size)
+            high = round((bucket + 1) * bucket_size) - 1
+            if bucket == len(counts) - 1:
+                high = MAX_SCORE
+
+            bar = "█" * round(30 * counts[bucket] / biggest)
+            marker = f"  ◀ you ({score})" if bucket == your_bucket else ""
+            print(f"  {low:>3}–{high:<3} {bar}{marker}")
 
     @staticmethod
     def _timed_input(deadline: float) -> str | None:
