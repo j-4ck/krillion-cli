@@ -42,6 +42,7 @@ class KrillionDaily:
 
         self._print_summary()
         self._print_ranking(self._complete())
+        print(f"\nShare your results:\n\n{self._share_text()}")
 
     def _load_daily_questions(self) -> None:
         response = self.session.get(f"{BASE_URL}/api/today", timeout=8)
@@ -191,6 +192,12 @@ class KrillionDaily:
             bar = "█" * round(30 * counts[bucket] / biggest)
             marker = f"  ◀ you ({score})" if bucket == your_bucket else ""
             print(f"  {low:>3}–{high:<3} {bar}{marker}")
+
+    def _share_text(self) -> str:
+        """The same text the site copies when you share your results."""
+        score = sum(result.score for result in self.results)
+        emojis = "".join(self._tier(result.tier).emoji for result in self.results)
+        return f"Krillion #{self.day_number} 🦐\n{score}\n\n{emojis}"
 
     @staticmethod
     def _timed_input(deadline: float, suggestion: str = "") -> str | None:

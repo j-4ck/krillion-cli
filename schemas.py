@@ -19,9 +19,9 @@ TIERS = {
     "schooler": Tier("🐟", "Schooler", "Solid — swims with the school."),
     "rare": Tier("🦑", "Rare", "Genuinely uncommon. Nice pull."),
     "deepcut": Tier("🏮", "Deep Cut", "True obscurity. Few go this deep."),
-    "krillion": Tier("✨", "One in a Krillion", "Nobody else went there."),
+    "krillion": Tier("🌟", "One in a Krillion", "The designated gem. Trench floor."),
 }
-MISS = Tier("❌", "Miss", "The clock beat you to it.")
+MISS = Tier("⬛", "Miss", "The clock beat you to it.")
 
 
 @dataclass
