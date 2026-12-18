@@ -10,3 +10,11 @@ dependencies = [
     "requests>=2.34.2",
     "ruff>=0.17.8",
 ]
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
